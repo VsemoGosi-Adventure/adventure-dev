@@ -57,6 +57,8 @@ jobs:
           cache-dependency-path: sources/frontend/package-lock.json
       - name: Type check and export
         working-directory: sources/frontend
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || '/' }}
         run: |
           npm ci
           npm run typecheck
