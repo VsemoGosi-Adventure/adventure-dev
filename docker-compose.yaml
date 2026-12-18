@@ -1,0 +1,139 @@
+name: adventure-dev
+
+services:
+  traefik:
+    image: traefik:v3.0
+    restart: unless-stopped
+    command:
+      - "--configFile=/etc/traefik/traefik.yml"
+    ports:
+      - "127.0.0.1:${ADVENTURE_HTTP_PORT:-8090}:80"
+      - "127.0.0.1:${ADVENTURE_DASHBOARD_PORT:-8091}:8080"
+    volumes:
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
+    networks:
+      - adventure-net
+
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v23.3.3
+    restart: unless-stopped
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp=1
+      - --memory=1G
+      - --mode=dev-container
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:${ADVENTURE_KAFKA_PORT:-19092}
+      - --pandaproxy-addr=0.0.0.0:8082
+    ports:
+      - "127.0.0.1:${ADVENTURE_KAFKA_PORT:-19092}:19092"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - adventure-net
+
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=adventure_db
+    volumes:
+      - local-pgdata:/var/lib/postgresql/data
+      - ./postgres/init-local.sql:/docker-entrypoint-initdb.d/20-adventure.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d adventure_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks:
+      - adventure-net
+
+  # Сервис аутентификации, профилей и справочника интересов
+  personal:
+    image: ${ADVENTURE_IMAGE_PREFIX:-adventure-dev-}personal:${ADVENTURE_IMAGE_TAG:-latest}
+    build:
+      context: ./sources/personal
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/adventure_personal?sslmode=disable
+      JWT_SECRET: ${ADVENTURE_JWT_SECRET:-adventure-local-development-only}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - adventure-net
+
+  # Сервис управления событиями и встречами
+  events:
+    image: ${ADVENTURE_IMAGE_PREFIX:-adventure-dev-}events:${ADVENTURE_IMAGE_TAG:-latest}
+    build:
+      context: ./sources/events
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DATABASE: adventure_events
+      POSTGRES_MIGRATIONS_DIR: /app/migrations
+      POSTGRES_SSLMODE: disable
+      CONSUMER_BROKERS: redpanda:9092
+      CONSUMER_TOPIC: ${ADVENTURE_EVENTS_TOPIC:-events.raw}
+      CONSUMER_GROUP_ID: adventure-dev-events
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    networks:
+      - adventure-net
+
+  # Сервис чатов событий (REST история + WebSocket)
+  chat:
+    image: ${ADVENTURE_IMAGE_PREFIX:-adventure-dev-}chat:${ADVENTURE_IMAGE_TAG:-latest}
+    build:
+      context: ./sources/chat
+      dockerfile: ../../docker/chat.Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_DSN: postgres://postgres:postgres@postgres:5432/adventure_chat?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - adventure-net
+
+  crawler:
+    image: ${ADVENTURE_IMAGE_PREFIX:-adventure-dev-}crawler:${ADVENTURE_IMAGE_TAG:-latest}
+    profiles: [crawler]
+    build:
+      context: ./sources/crawler
+      dockerfile: ../../docker/crawler.Dockerfile
+    restart: unless-stopped
+    environment:
+      REDPANDA_BROKER: redpanda:9092
+      CRAWLER_TOPIC: ${ADVENTURE_EVENTS_TOPIC:-events.raw}
+      TIMEPAD_CITY: ${TIMEPAD_CITY:-Москва}
+      TIMEPAD_TOKEN: ${TIMEPAD_TOKEN:-}
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    networks:
+      - adventure-net
+
+volumes:
+  local-pgdata:
+
+networks:
+  adventure-net:
+    driver: bridge

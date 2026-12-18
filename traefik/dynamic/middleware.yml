@@ -1,0 +1,15 @@
+http:
+  middlewares:
+    auth-verify:
+      forwardAuth:
+        # Внутренний адрес personal-service в Docker-сети adventure-net
+        address: "http://personal:8080/v1/auth/verify"
+        trustForwardHeader: true
+        # Передаем оригинальный заголовок Authorization в personal-service
+        authRequestHeaders:
+          - "Authorization"
+        # Заголовок, который вернет personal-service (содержит UUID пользователя)
+        # Traefik прокинет его дальше во внутренние сервисы (events, chat, personal)
+        authResponseHeaders:
+          - "X-User-ID"
+          - "X-User-Id"

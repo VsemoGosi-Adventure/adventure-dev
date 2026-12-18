@@ -1,0 +1,125 @@
+name: Adventure CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish verified service images to GHCR from main
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Go · ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [personal, events, chat, crawler, notifications]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Fetch pinned sources
+        run: python3 scripts/fetch-sources.py "${{ matrix.service }}"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache: ${{ hashFiles(format('sources/{0}/go.sum', matrix.service)) != '' }}
+          cache-dependency-path: sources/${{ matrix.service }}/go.sum
+      - name: Test and vet
+        working-directory: sources/${{ matrix.service }}
+        run: |
+          go test ./...
+          go vet ./...
+
+  frontend:
+    name: Expo web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Fetch pinned sources
+        run: python3 scripts/fetch-sources.py frontend
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: sources/frontend/package-lock.json
+      - name: Type check and export
+        working-directory: sources/frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npx expo export --platform web
+      - uses: actions/upload-artifact@v6
+        with:
+          name: expo-web
+          path: sources/frontend/dist
+          if-no-files-found: error
+
+  integration:
+    name: Compose smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Fetch pinned sources
+        run: python3 scripts/fetch-sources.py personal events chat crawler
+      - name: Build and start
+        run: |
+          docker compose --profile crawler config --quiet
+          docker compose --profile crawler build
+          docker compose up -d --no-build --wait --wait-timeout 120
+      - name: Verify HTTP API and Kafka import
+        shell: pwsh
+        run: ./smoke.ps1 -CheckImport
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail=100
+      - name: Remove CI containers and volumes
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+  publish:
+    name: Publish GHCR images
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+    needs: [backend, frontend, integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Fetch pinned sources
+        run: python3 scripts/fetch-sources.py personal events chat crawler
+      - name: Build release images
+        run: |
+          export ADVENTURE_IMAGE_PREFIX="ghcr.io/${GITHUB_REPOSITORY,,}-"
+          export ADVENTURE_IMAGE_TAG="sha-${GITHUB_SHA}"
+          docker compose --profile crawler build
+      - name: Push to GHCR
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          export ADVENTURE_IMAGE_PREFIX="ghcr.io/${GITHUB_REPOSITORY,,}-"
+          export ADVENTURE_IMAGE_TAG="sha-${GITHUB_SHA}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker compose --profile crawler push personal events chat crawler
+          echo "Published image tag: ${ADVENTURE_IMAGE_TAG}" >> "$GITHUB_STEP_SUMMARY"

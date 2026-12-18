@@ -1,0 +1,35 @@
+http:
+  routers:
+    personal-auth:
+      entryPoints: [web]
+      rule: Path(`/v1/auth/login`) || Path(`/v1/auth/register`) || Path(`/v1/auth/refresh`) || Path(`/v1/auth/logout`) || Path(`/healthz`)
+      service: personal
+    personal-secured:
+      entryPoints: [web]
+      rule: PathPrefix(`/v1/profile`) || PathPrefix(`/v1/interests`)
+      middlewares: [auth-verify]
+      service: personal
+    events:
+      entryPoints: [web]
+      rule: PathPrefix(`/api/events`)
+      middlewares: [auth-verify]
+      service: events
+    chat:
+      entryPoints: [web]
+      rule: PathPrefix(`/api/v1/chats`)
+      middlewares: [auth-verify]
+      service: chat
+
+  services:
+    personal:
+      loadBalancer:
+        servers:
+          - url: http://personal:8080
+    events:
+      loadBalancer:
+        servers:
+          - url: http://events:8080
+    chat:
+      loadBalancer:
+        servers:
+          - url: http://chat:8080
