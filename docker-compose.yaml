@@ -113,6 +113,37 @@ services:
     networks:
       - adventure-net
 
+  notifications-db:
+    image: postgis/postgis:16-3.4-alpine
+    environment:
+      PGPASSWORD: postgres
+    entrypoint: [psql, -h, postgres, -U, postgres, -d, adventure_db, -v, ON_ERROR_STOP=1, -f, /bootstrap.sql]
+    volumes:
+      - ./postgres/ensure-notifications.sql:/bootstrap.sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - adventure-net
+
+  notifications:
+    image: ${ADVENTURE_IMAGE_PREFIX:-adventure-dev-}notifications:${ADVENTURE_IMAGE_TAG:-latest}
+    build:
+      context: ./sources/notifications
+    restart: unless-stopped
+    environment:
+      NOTIFY_DATABASE_URL: postgres://postgres:postgres@postgres:5432/adventure_notifications?sslmode=disable
+      NOTIFY_KAFKA_BROKERS: redpanda:9092
+      NOTIFY_KAFKA_TOPIC: ${ADVENTURE_NOTIFICATIONS_TOPIC:-notifications.requested.v1}
+      NOTIFY_PUSH_MODE: disabled
+    depends_on:
+      notifications-db:
+        condition: service_completed_successfully
+      redpanda:
+        condition: service_healthy
+    networks:
+      - adventure-net
+
   crawler:
     image: ${ADVENTURE_IMAGE_PREFIX:-adventure-dev-}crawler:${ADVENTURE_IMAGE_TAG:-latest}
     profiles: [crawler]

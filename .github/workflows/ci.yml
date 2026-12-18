@@ -76,15 +76,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch pinned sources
-        run: python3 scripts/fetch-sources.py personal events chat crawler
+        run: python3 scripts/fetch-sources.py personal events chat crawler notifications
       - name: Build and start
         run: |
           docker compose --profile crawler config --quiet
           docker compose --profile crawler build
           docker compose up -d --no-build --wait --wait-timeout 120
-      - name: Verify HTTP API and Kafka import
+      - name: Verify API, Kafka import and notifications
         shell: pwsh
-        run: ./smoke.ps1 -CheckImport
+        run: ./smoke.ps1 -CheckImport -CheckNotifications
       - name: Show logs on failure
         if: failure()
         run: |
@@ -108,7 +108,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch pinned sources
-        run: python3 scripts/fetch-sources.py personal events chat crawler
+        run: python3 scripts/fetch-sources.py personal events chat crawler notifications
       - name: Build release images
         run: |
           export ADVENTURE_IMAGE_PREFIX="ghcr.io/${GITHUB_REPOSITORY,,}-"
@@ -121,5 +121,5 @@ jobs:
           export ADVENTURE_IMAGE_PREFIX="ghcr.io/${GITHUB_REPOSITORY,,}-"
           export ADVENTURE_IMAGE_TAG="sha-${GITHUB_SHA}"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker compose --profile crawler push personal events chat crawler
+          docker compose --profile crawler push personal events chat crawler notifications
           echo "Published image tag: ${ADVENTURE_IMAGE_TAG}" >> "$GITHUB_STEP_SUMMARY"

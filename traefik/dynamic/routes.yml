@@ -19,6 +19,17 @@ http:
       rule: PathPrefix(`/api/v1/chats`)
       middlewares: [auth-verify]
       service: chat
+    notifications:
+      entryPoints: [web]
+      rule: Path(`/api/v1/notifications`) || PathPrefix(`/api/v1/notifications/`)
+      middlewares: [strip-notifications-user, auth-verify]
+      service: notifications
+
+  middlewares:
+    strip-notifications-user:
+      headers:
+        customRequestHeaders:
+          X-User-ID: ""
 
   services:
     personal:
@@ -33,3 +44,7 @@ http:
       loadBalancer:
         servers:
           - url: http://chat:8080
+    notifications:
+      loadBalancer:
+        servers:
+          - url: http://notifications:8080
