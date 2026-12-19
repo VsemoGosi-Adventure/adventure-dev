@@ -1,0 +1,18 @@
+services:
+  personal:
+    build:
+      context: ../personal
+  events:
+    build:
+      context: ../events
+  chat:
+    build:
+      context: ../chat
+      dockerfile: ../adventure-dev/docker/chat.Dockerfile
+  notifications:
+    build:
+      context: ../notifications
+  crawler:
+    build:
+      context: ../crawler
+      dockerfile: ../adventure-dev/docker/crawler.Dockerfile

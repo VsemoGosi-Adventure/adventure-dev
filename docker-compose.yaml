@@ -90,6 +90,7 @@ services:
       CONSUMER_BROKERS: redpanda:9092
       CONSUMER_TOPIC: ${ADVENTURE_EVENTS_TOPIC:-events.raw}
       CONSUMER_GROUP_ID: adventure-dev-events
+      NOTIFICATION_TOPIC: ${ADVENTURE_NOTIFICATIONS_TOPIC:-notifications.requested.v1}
     depends_on:
       postgres:
         condition: service_healthy
@@ -107,6 +108,8 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_DSN: postgres://postgres:postgres@postgres:5432/adventure_chat?sslmode=disable
+      NOTIFICATION_BROKERS: redpanda:9092
+      NOTIFICATION_TOPIC: ${ADVENTURE_NOTIFICATIONS_TOPIC:-notifications.requested.v1}
     depends_on:
       postgres:
         condition: service_healthy
@@ -154,6 +157,9 @@ services:
     environment:
       REDPANDA_BROKER: redpanda:9092
       CRAWLER_TOPIC: ${ADVENTURE_EVENTS_TOPIC:-events.raw}
+      TIMEPAD_URL: ${TIMEPAD_URL:-}
+      CATEGORY_MODEL_URL: ${CATEGORY_MODEL_URL:-}
+      CATEGORY_MODEL: ${CATEGORY_MODEL:-}
       TIMEPAD_CITY: ${TIMEPAD_CITY:-Москва}
       TIMEPAD_TOKEN: ${TIMEPAD_TOKEN:-}
     depends_on:

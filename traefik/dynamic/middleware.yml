@@ -1,5 +1,15 @@
 http:
   middlewares:
+    strip-identity:
+      headers:
+        customRequestHeaders:
+          X-User-ID: ""
+          X-User-Name: ""
+    socket-auth:
+      forwardAuth:
+        address: "http://personal:8080/v1/auth/verify-socket"
+        authRequestHeaders: [Authorization, Sec-WebSocket-Protocol]
+        authResponseHeaders: [X-User-ID]
     auth-verify:
       forwardAuth:
         # Внутренний адрес personal-service в Docker-сети adventure-net
