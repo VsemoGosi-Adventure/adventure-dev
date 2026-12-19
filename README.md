@@ -42,3 +42,42 @@ docker compose up -d --no-build
 ```
 
 Для контейнеров в отдельном окружении предусмотрены `COMPOSE_PROJECT_NAME`, `ADVENTURE_HTTP_PORT`, `ADVENTURE_DASHBOARD_PORT` и `ADVENTURE_KAFKA_PORT`. Runtime-конфигурация рассчитана на локальный запуск.
+
+## Локальная интеграция из соседних репозиториев
+
+`compose.local.yaml` собирает сервисы из соседних каталогов `personal`, `events`, `chat`, `notifications` и `crawler`. Для этого режима нужны локальные ветки с изменениями интеграции. Закреплённые версии для CI остаются в `sources.lock.json`.
+
+Из корня `adventure-dev` в PowerShell:
+
+```powershell
+$env:ADVENTURE_HTTP_PORT = '8290'
+$env:ADVENTURE_DASHBOARD_PORT = '8291'
+$env:ADVENTURE_KAFKA_PORT = '19292'
+$env:ADVENTURE_IMAGE_PREFIX = 'adventure-live-'
+docker compose -p adventure-live -f docker-compose.yaml -f compose.local.yaml up -d --build --wait
+```
+
+Для воспроизводимого теста импорта запустите в отдельном терминале `node scripts/timepad-fixture.mjs` из `adventure-dev`. В терминале Compose выполните:
+
+```powershell
+$env:TIMEPAD_URL = 'http://host.docker.internal:8305/events.json'
+$env:TIMEPAD_CITY = 'Москва'
+docker compose -p adventure-live -f docker-compose.yaml -f compose.local.yaml --profile crawler up -d --build crawler
+node scripts/smoke-live.mjs
+```
+
+Скрипт регистрирует три тестовых аккаунта и проверяет импорт, гостевой просмотр, вступление и выход, пинг, сообщения и уведомления. Доставка в inbox идёт через Kafka. Для живого Timepad уберите `TIMEPAD_URL` и настройте `TIMEPAD_CITY` и `TIMEPAD_TOKEN` при необходимости. При желании задайте `CATEGORY_MODEL_URL` (полный URL chat completions) и `CATEGORY_MODEL` локального сервера модели. Без модели импорт использует соответствия тегов и категорию «Без категории».
+
+Для проверки экранов запустите из `frontend` Metro и общий HTTP/WS-прокси в двух терминалах:
+
+```powershell
+$env:EXPO_PUBLIC_API_URL = '/'
+npm run web -- --localhost --port 8189
+```
+
+```powershell
+$env:ADVENTURE_HTTP_PORT = '8290'
+node scripts/live-preview.js
+```
+
+Откройте `http://localhost:8188`. Traefik и PostgreSQL доступны только локальному стенду. Для Expo Go можно запустить прокси на Wi‑Fi-интерфейсе через `ADVENTURE_PREVIEW_HOST` и указать его HTTP-адрес в `EXPO_PUBLIC_API_URL`. Для отдельного развёртывания используйте HTTPS и WSS, настройку исходного адреса WebSocket и маршруты из `traefik/dynamic/routes.yml`.
