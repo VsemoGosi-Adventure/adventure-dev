@@ -24,6 +24,32 @@ docker compose --profile crawler up -d --build
 
 Конфигурация рассчитана на локальную машину. У API и брокера привязка к loopback, у PostGIS нет опубликованного порта. Учётные данные являются локальными значениями для разработки.
 
+## Быстрый запуск живого стенда на Windows
+
+Понадобятся CMake 3.19+, Windows PowerShell 5.1 или PowerShell 7, Docker Desktop, Git, Python 3, Node.js 22 и `llama-server` в `PATH`. По умолчанию модель берётся из `../.local-models/qwen2.5-0.5b-instruct-q4_k_m.gguf`. Для другого пути задайте `ADVENTURE_QWEN_MODEL`.
+
+Из `adventure-dev` запустите:
+
+```powershell
+cmake -P live.cmake -- up
+```
+
+Скрипт поднимет проект `adventure-real`, Qwen и веб-клиент в фоне. Откройте [веб-клиент](http://localhost:8492), войдите и сохраните интересы и геопозицию до первого импорта. API доступен на `http://127.0.0.1:8490`, логи Qwen и веб-клиента пишутся в `.live/`.
+
+Из того же каталога выполните нужную команду. Короткая форма тоже поддерживается, например `cmake -P live.cmake --push`.
+
+| Команда | Действие |
+| --- | --- |
+| `cmake -P live.cmake --iphone` | Запускает Expo Go для iPhone поверх работающего локального стенда. |
+| `cmake -P live.cmake -- timepad` | Запускает живой импорт и воркер. Берёт `TIMEPAD_TOKEN` из окружения или `../crawler/internal/config/.env`, затем при необходимости запрашивает его. Город задаётся через `TIMEPAD_CITY`, по умолчанию Москва. Повторный запуск начинает новый цикл импорта. |
+| `cmake -P live.cmake -- push` | Включает доставку через Expo. Для защищённого Expo API предварительно задайте `NOTIFY_EXPO_ACCESS_TOKEN`. [Подготовка приложения для телефона](../frontend/README.md#фоновые-уведомления-на-телефоне). |
+| `cmake -P live.cmake -- logs` | Показывает логи контейнеров. |
+| `cmake -P live.cmake -- down` | Останавливает Qwen, веб-клиент и контейнеры с сохранением данных. |
+
+Для запуска на iPhone установите [Expo Go](https://expo.dev/go), войдите в тот же аккаунт Expo, что и на ПК, и подключите оба устройства к одной доверенной сети Wi‑Fi. После `up` выполните `cmake -P live.cmake --iphone` и откройте выведенный адрес в Safari на телефоне. Если ПК выбрал другой сетевой интерфейс, перед запуском укажите его IPv4 через `ADVENTURE_PHONE_HOST`. Прокси Expo Go слушает этот адрес на порту `8495` и подключается к API того же стенда. Для отдельной внутренней сборки на iPhone потребуется [Apple Developer Program и регистрация устройства](https://docs.expo.dev/build/internal-distribution/).
+
+Чтобы проверить локальную ветку фронтенда на iPhone, укажите её каталог в `ADVENTURE_PHONE_FRONTEND` перед командой `--iphone`. Для этого каталога предварительно выполните `npm ci`.
+
 ## GitHub Actions
 
 На PR в репозиторий и push в `main` запускаются `go test` и `go vet` для пяти модулей, проверка типов и экспорт Expo web, сборка пяти Docker-образов и сквозной тест Compose. В Actions можно скачать артефакт `expo-web`. Crawler собирается. Импорт в smoke использует тестовую запись в Redpanda.
