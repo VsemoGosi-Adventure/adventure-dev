@@ -95,7 +95,7 @@ try {
     method: 'POST', token: first, status: 201, data: { radius_meters: 500, message: 'Идём играть' },
   });
   assert.ok(ping.expires_at);
-  const pings = await request('/api/events/pings/nearby?lat=55.7603&lng=37.6465');
+  const pings = await request('/api/events/pings/nearby?lat=55.7603&lng=37.6465', { token: second });
   assert.ok(pings.some(({ id }) => id === ping.id));
   const pingDelivered = await pingNotice;
   assert.equal(pingDelivered.notification.payload.ping_id, ping.id);

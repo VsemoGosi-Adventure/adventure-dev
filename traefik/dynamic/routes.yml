@@ -16,7 +16,7 @@ http:
       service: events
     events-guest:
       entryPoints: [web]
-      rule: 'Method(`GET`) && !HeaderRegexp(`Authorization`, `.+`) && (Path(`/api/events/nearby`) || Path(`/api/events/pings/nearby`) || PathRegexp(`^/api/events/[0-9a-fA-F-]{36}$`))'
+      rule: 'Method(`GET`) && !HeaderRegexp(`Authorization`, `.+`) && (Path(`/api/events/nearby`) || PathRegexp(`^/api/events/[0-9a-fA-F-]{36}$`))'
       priority: 100
       middlewares: [strip-identity]
       service: events
