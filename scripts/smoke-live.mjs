@@ -66,15 +66,39 @@ function whenSocketReceives(socket, label, test) {
 }
 
 const event = await awaitEvent();
-assert.equal(event.category, 'Настолки');
+assert.equal(event.category, 'Игры и квизы');
+assert.ok(event.tags.includes('interest:board-games'));
+const matchingCategory = encodeURIComponent('Игры и квизы');
+const recommendations = await request(eventList + '&category=' + matchingCategory + '&interest=board-games&interest=board-games');
+assert.equal(recommendations.find(({ id }) => id === event.id)?.interest_matches, 1);
+const otherCategory = await request(eventList + '&category=' + encodeURIComponent('Кино') + '&interest=board-games');
+assert.ok(!otherCategory.some(({ id }) => id === event.id));
+const chronological = await request(eventList + '&sort=time&category=' + matchingCategory + '&interest=board-games');
+const chronologicalEvent = chronological.find(({ id }) => id === event.id);
+assert.ok(chronologicalEvent);
+assert.equal(chronologicalEvent.interest_matches ?? 0, 0);
+const filteredByInterest = await request(eventList + '&sort=time&filter_interest=cinema&filter_interest=board-games');
+assert.ok(filteredByInterest.some(({ id }) => id === event.id));
+const excludedByInterest = await request(eventList + '&interest=board-games&filter_interest=cinema');
+assert.ok(!excludedByInterest.some(({ id }) => id === event.id));
 assert.equal(event.address, '');
 const first = (await register()).access_token;
 const second = (await register()).access_token;
 const third = (await register()).access_token;
-await request('/v1/profile/location', {
-  method: 'PUT', status: 204, token: second, data: { latitude: 55.7603, longitude: 37.6465 },
-});
-await request('/internal/v1/profiles/nearby?lat=55.7603&lng=37.6465&radius=500', { status: 404 });
+const distant = (await register()).access_token;
+const catalog = await request('/v1/interests', { token: second });
+const boardGames = catalog.find(({ slug }) => slug === 'board-games');
+const cinema = catalog.find(({ slug }) => slug === 'cinema');
+assert.ok(boardGames && cinema);
+for (const [token, interest, latitude] of [
+  [second, boardGames, 55.7603], [third, cinema, 55.7603], [distant, boardGames, 55.8603],
+]) {
+  await request('/v1/profile/interests/' + interest.id, { method: 'PUT', status: 204, token });
+  await request('/v1/profile/location', {
+    method: 'PUT', status: 204, token, data: { latitude, longitude: 37.6465 },
+  });
+}
+await request('/internal/v1/profiles/nearby-by-interest?lat=55.7603&lng=37.6465&radius=500&interest=board-games', { status: 404 });
 const meeting = '/api/events/' + event.id;
 const chat = '/api/v1/chats/' + event.id;
 const notifications = '/api/v1/notifications';
@@ -88,6 +112,12 @@ assert.equal((await request('/api/events/my', { token: first })).some(({ id }) =
 
 const sockets = [];
 try {
+  await request(meeting + '/join', { method: 'POST', token: third });
+  const full = await request(meeting + '/ping', {
+    method: 'POST', token: first, status: 409, data: { radius_meters: 500, message: 'Мест нет' },
+  });
+  assert.equal(full.error, 'event has reached maximum participants');
+  await request(meeting + '/leave', { method: 'POST', token: third });
   const inbox = await openSocket(notifications + '/ws', second);
   sockets.push(inbox);
   const pingNotice = whenSocketReceives(inbox, 'nearby ping notification', (row) => row.notification?.type === 'nearby_ping' && row.notification.body === 'Идём играть');
@@ -121,11 +151,15 @@ try {
   await request(notifications + '/' + notice.notification.id + '/read', { method: 'PATCH', token: second });
   assert.equal((await request(notifications + '/unread-count', { token: second })).unread_count, 0);
   assert.equal((await request(notifications + '/unread-count', { token: third })).unread_count, 0);
+  assert.equal((await request(notifications + '/unread-count', { token: distant })).unread_count, 0);
   await request(meeting + '/leave', { method: 'POST', status: 200, token: second });
   await request(chat + '/messages', { token: second, status: 403 });
 } finally {
   sockets.forEach((socket) => socket.close());
-  await Promise.allSettled([first, second].map((token) => request(meeting + '/leave', { method: 'POST', token })));
+  await Promise.allSettled([first, second, third].map((token) => request(meeting + '/leave', { method: 'POST', token })));
+  await Promise.allSettled([third, distant].map((token) => request('/v1/profile/location', {
+    method: 'DELETE', status: 204, token,
+  })));
 }
 
 console.log('Passed: crawler → геолента → карточка → участие → пинг → чат → Kafka → уведомление → прочтение → выход');

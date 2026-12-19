@@ -62,11 +62,34 @@ docker compose -p adventure-live -f docker-compose.yaml -f compose.local.yaml up
 ```powershell
 $env:TIMEPAD_URL = 'http://host.docker.internal:8305/events.json'
 $env:TIMEPAD_CITY = 'Москва'
+# На чистом брокере создайте топики до первого запуска краулера.
+docker compose -p adventure-live exec -T redpanda rpk topic create events.raw notifications.requested.v1
 docker compose -p adventure-live -f docker-compose.yaml -f compose.local.yaml --profile crawler up -d --build crawler
 node scripts/smoke-live.mjs
 ```
 
-Скрипт регистрирует три тестовых аккаунта и проверяет импорт, гостевой просмотр, вступление и выход, пинг, сообщения и уведомления. Доставка в inbox идёт через Kafka. Для живого Timepad уберите `TIMEPAD_URL` и настройте `TIMEPAD_CITY` и `TIMEPAD_TOKEN` при необходимости. При желании задайте `CATEGORY_MODEL_URL` (полный URL chat completions) и `CATEGORY_MODEL` локального сервера модели. Без модели импорт использует соответствия тегов и категорию «Без категории».
+Скрипт регистрирует тестовые аккаунты и проверяет импорт, гостевой просмотр, вступление и выход, пинг, сообщения и уведомления. Доставка в inbox идёт через Kafka. Для живого Timepad уберите `TIMEPAD_URL` и настройте `TIMEPAD_CITY` и `TIMEPAD_TOKEN` при необходимости.
+
+### Классификация Timepad
+
+Краулер публикует карточки в `events.raw`. Сервис `events` применяет правила по тегам и заголовку. Если правила не определили категорию, он сохраняет встречу и задание на классификацию в одной транзакции. Встреча доступна в ленте сразу. Отдельный процесс `events-category-worker` читает очередь из Postgres и обновляет категорию и теги интересов. Изменение карточки создаёт новую версию задания. При недоступной модели воркер повторяет попытку позже.
+
+После классификации новой встречи `events` отправляет уведомление пользователям в радиусе `TIMEPAD_NOTIFICATION_RADIUS_METERS` с хотя бы одним совпавшим интересом. По умолчанию радиус равен 3000 м. Повторный импорт и обновление карточки не создают новую рассылку. Карточки, ожидающие модель, остаются в очереди до классификации или окончания встречи.
+
+Когда до начала активной встречи остаётся 30 минут или меньше, `events` ставит напоминание в очередь для каждого пользователя со статусом участия `joined`. Напоминание ставится в очередь один раз на пользователя и встречу. Вступившие в последние 30 минут также получают напоминание, пока встреча ещё не началась.
+
+Для [Qwen2.5-0.5B-Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) запустите `llama-server` с моделью GGUF, алиасом `qwen2.5-0.5b-instruct`, аргументами `--reasoning off -c 1024 -np 1` и адресом, доступным контейнеру воркера. Из `adventure-dev` укажите полный URL сервера и запустите воркер.
+
+```powershell
+$env:CATEGORY_MODEL_URL = 'http://host.docker.internal:8477/v1/chat/completions'
+docker compose -p adventure-live -f docker-compose.yaml -f compose.local.yaml up -d --build events-category-worker
+```
+
+`node scripts/smoke-categories.mjs` проверяет неблокирующий импорт на отдельном Compose-проекте `adventure-category-check` с запущенным `events`. Проверка временно запускает имитатор модели и публикует тестовые карточки. Для другого имени проекта задайте `ADVENTURE_CATEGORY_TEST_PROJECT`.
+
+После подключения Qwen `node scripts/smoke-event-notifications.mjs` проверяет классификацию карточки без категорий, отбор получателей по расстоянию и интересам, отсутствие дубля при повторном импорте, напоминания для текущих участников и сохранение аватара. Используйте отдельный Compose-проект с запущенными сервисами и Qwen-воркером. По умолчанию сценарий обращается к `adventure-mvp` через `http://127.0.0.1:8490`. Для другого стенда задайте `ADVENTURE_NOTIFICATION_TEST_PROJECT` и `ADVENTURE_LIVE_URL`.
+
+Встреча завершается в `ends_at` или через 12 часов после начала, если время окончания отсутствует. `events` переводит встречу в `finished` и публикует её UUID в топик `event.finished`. `chat` подписывается через `LIFECYCLE_BROKERS` и переводит чат в режим чтения. Для проверки на отдельном тестовом проекте Compose запустите `node scripts/smoke-lifecycle.mjs`, указав имя проекта в `ADVENTURE_LIFECYCLE_PROJECT` и URL шлюза в `ADVENTURE_LIVE_URL`. По умолчанию используются `adventure-lifecycle` и `http://127.0.0.1:8390`. Скрипт создаёт тестовые аккаунты и встречи.
 
 Для проверки экранов запустите из `frontend` Metro и общий HTTP/WS-прокси в двух терминалах:
 
