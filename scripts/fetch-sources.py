@@ -28,7 +28,11 @@ def checkout(name, revision):
             raise SystemExit(f"{directory} is not a managed Git checkout.")
         if git(directory, "remote", "get-url", "origin", capture=True) != remote:
             raise SystemExit(f"Unexpected origin for {directory}.")
-        if git(directory, "status", "--porcelain", capture=True):
+        changes = git(directory, "status", "--porcelain", "--untracked-files=normal", capture=True).splitlines()
+        if name == "frontend":
+            generated = {"?? node_modules/", "?? .expo/"}
+            changes = [line for line in changes if line not in generated]
+        if changes:
             raise SystemExit(f"{directory} has local changes. Preserve them before updating sources.")
         current = subprocess.run(
             ["git", "-C", str(directory), "rev-parse", "--verify", "HEAD"],
