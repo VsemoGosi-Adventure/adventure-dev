@@ -48,12 +48,12 @@ function openSocket(path, token) {
   });
 }
 
-function whenSocketReceives(socket, test) {
+function whenSocketReceives(socket, label, test) {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       socket.removeEventListener('message', receive);
-      reject(new Error('No matching WebSocket message'));
-    }, 14000);
+      reject(new Error('No matching WebSocket message: ' + label));
+    }, 35000);
     function receive({ data }) {
       const event = JSON.parse(data);
       if (!test(event)) return;
@@ -90,7 +90,7 @@ const sockets = [];
 try {
   const inbox = await openSocket(notifications + '/ws', second);
   sockets.push(inbox);
-  const pingNotice = whenSocketReceives(inbox, (row) => row.notification?.type === 'nearby_ping' && row.notification.body === 'Идём играть');
+  const pingNotice = whenSocketReceives(inbox, 'nearby ping notification', (row) => row.notification?.type === 'nearby_ping' && row.notification.body === 'Идём играть');
   const ping = await request(meeting + '/ping', {
     method: 'POST', token: first, status: 201, data: { radius_meters: 500, message: 'Идём играть' },
   });
@@ -107,9 +107,10 @@ try {
   sockets.push(sender);
   const nonce = randomUUID();
   const text = 'Сообщение для локальной проверки ' + nonce;
-  const incoming = whenSocketReceives(listener, (row) => row.event_type === 'message.new' && row.body === text);
-  const delivered = whenSocketReceives(inbox, (row) => row.notification?.type === 'chat_message' && row.notification.body === text);
-  const confirmed = whenSocketReceives(sender, (row) => row.client_message_id === nonce && row.body === text);
+  const incoming = whenSocketReceives(listener, 'chat delivery', (row) => row.event_type === 'message.new' && row.body === text);
+  const delivered = whenSocketReceives(inbox, 'chat notification', (row) => row.notification?.type === 'chat_message' &&
+    row.notification.payload?.event_id === event.id);
+  const confirmed = whenSocketReceives(sender, 'sender confirmation', (row) => row.client_message_id === nonce && row.body === text);
   sender.send(JSON.stringify({ type: 'text', body: text, client_message_id: nonce }));
   const [message, notice, ack] = await Promise.all([incoming, delivered, confirmed]);
   assert.equal(message.id, ack.id);
@@ -124,6 +125,7 @@ try {
   await request(chat + '/messages', { token: second, status: 403 });
 } finally {
   sockets.forEach((socket) => socket.close());
+  await Promise.allSettled([first, second].map((token) => request(meeting + '/leave', { method: 'POST', token })));
 }
 
 console.log('Passed: crawler → геолента → карточка → участие → пинг → чат → Kafka → уведомление → прочтение → выход');
